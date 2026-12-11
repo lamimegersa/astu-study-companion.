@@ -2,6 +2,7 @@ import os
 from dotenv import load_dotenv
 from llama_index.core import (
     PromptTemplate,
+    QueryBundle,
     Settings,
     SimpleDirectoryReader,
     StorageContext,
@@ -16,6 +17,7 @@ from llama_index.llms.google_genai import GoogleGenAI
 # --- Configuration (easy to adjust) ---
 DATA_DIR = "data"
 STORAGE_DIR = "storage"
+# Note: gemini-2.5-flash returns 404 for new Gemini API keys; gemini-3.5-flash-lite is its replacement
 LLM_MODEL = "gemini-3.5-flash-lite"
 EMBED_MODEL = "BAAI/bge-small-en-v1.5"
 
@@ -105,15 +107,10 @@ def get_engine():
     return _query_engine
 
 
-def ask(question: str) -> dict:
-    """Validate the question, query the notes, and return answer + cited sources."""
-    clean_question = validate_question(question)
-
-    engine = get_engine()
-    response = engine.query(clean_question)
-
+def extract_sources(source_nodes) -> list[dict]:
+    """Convert LlamaIndex NodeWithScore objects into clean source citation dicts."""
     sources = []
-    for node_with_score in response.source_nodes:
+    for node_with_score in source_nodes or []:
         metadata = node_with_score.node.metadata or {}
         raw_text = " ".join(node_with_score.node.get_content().split())
         preview = raw_text[:200] + ("..." if len(raw_text) > 200 else "")
@@ -126,6 +123,27 @@ def ask(question: str) -> dict:
                 "text": preview,
             }
         )
+    return sources
+
+
+def retrieve_notes(query: str) -> tuple[str, list[dict]]:
+    """Retrieve filtered note chunks for a query without making an LLM call."""
+    engine = get_engine()
+    nodes = engine.retrieve(QueryBundle(query))
+    if not nodes:
+        return "", []
+
+    context_text = "\n\n---\n\n".join(n.node.get_content() for n in nodes)
+    return context_text, extract_sources(nodes)
+
+
+def ask(question: str) -> dict:
+    """Validate the question, query the notes, and return answer + cited sources."""
+    clean_question = validate_question(question)
+
+    engine = get_engine()
+    response = engine.query(clean_question)
+    sources = extract_sources(response.source_nodes)
 
     # If all chunks were filtered out by SIMILARITY_CUTOFF, return the grounded fallback
     answer_text = str(response).strip()

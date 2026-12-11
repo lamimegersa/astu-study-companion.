@@ -2,7 +2,8 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
-from rag import ask, get_engine
+from agent import ask_agent_async, get_agent
+from rag import ask
 
 
 class AskRequest(BaseModel):
@@ -20,10 +21,21 @@ class AskResponse(BaseModel):
     sources: list[SourceItem]
 
 
+class AgentChatRequest(BaseModel):
+    message: str
+    session_id: str = "default"
+
+
+class AgentChatResponse(BaseModel):
+    answer: str
+    tools_used: list[str]
+    sources: list[SourceItem]
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Warm up the RAG engine once at startup so the first user question is fast
-    get_engine()
+    # Warm up the RAG engine and agent tools once at startup
+    get_agent()
     yield
 
 
@@ -39,6 +51,16 @@ def health():
 def ask_question(payload: AskRequest):
     try:
         return ask(payload.question)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+@app.post("/agent/chat", response_model=AgentChatResponse)
+async def agent_chat(payload: AgentChatRequest):
+    try:
+        return await ask_agent_async(payload.message, session_id=payload.session_id)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
