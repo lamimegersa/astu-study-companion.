@@ -1,0 +1,10 @@
+# Environment variables (never commit real API keys)
+.env
+
+# Persisted vector index (generated locally from data/)
+storage/
+
+# Virtual environment & Python cache
+venv/
+__pycache__/
+*.pyc
